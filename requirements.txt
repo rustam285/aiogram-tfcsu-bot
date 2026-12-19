@@ -1,0 +1,7 @@
+# Зависимости бота (версии зафиксированы). Python 3.11+.
+aiogram==3.34.0
+aiosqlite==0.22.1
+APScheduler==3.11.3
+python-dotenv==1.2.4
+tzdata==2026.6
+pytest==9.2.0
