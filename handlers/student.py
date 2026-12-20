@@ -1,4 +1,8 @@
-"""Студент: просмотр расписания (/today, /tomorrow, /week, /date) и настройки (/settings)."""
+"""Студент: просмотр расписания (/today, /tomorrow, /week, /date) и настройки (/settings).
+
+Команды объявлены с StateFilter(None): работают только вне диалога, чтобы не перехватить ответ
+на шаге диалога («грабли» п. 1). Шаги SettingsForm, наоборот, фильтруются по состоянию.
+"""
 
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ router = Router(name="student")
 @router.message(Command("today"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.TODAY, StateFilter(None), WithGroup())
 async def cmd_today(message: Message, group: Group, svc: Services) -> None:
+    """Расписание группы на сегодня — команда «/today» или кнопка меню; вне диалога, с группой."""
     today = svc.today()
     await answer_long(message, await svc.schedule.day_text(group, today, today, caption="сегодня"))
 
@@ -36,6 +41,7 @@ async def cmd_today(message: Message, group: Group, svc: Services) -> None:
 @router.message(Command("tomorrow"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.TOMORROW, StateFilter(None), WithGroup())
 async def cmd_tomorrow(message: Message, group: Group, svc: Services) -> None:
+    """Расписание на завтра — «/tomorrow» или кнопка меню; вне диалога, с выбранной группой."""
     today = svc.today()
     await answer_long(
         message,
@@ -46,6 +52,7 @@ async def cmd_tomorrow(message: Message, group: Group, svc: Services) -> None:
 @router.message(Command("week"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.WEEK, StateFilter(None), WithGroup())
 async def cmd_week(message: Message, group: Group, svc: Services) -> None:
+    """Расписание на учебную неделю — «/week» или кнопка меню; вне диалога, с выбранной группой."""
     await answer_long(message, await svc.schedule.week_text(group, svc.today()))
 
 
@@ -55,12 +62,22 @@ async def cmd_week(message: Message, group: Group, svc: Services) -> None:
 @router.message(Command("date"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.DATE, StateFilter(None), WithGroup())
 async def cmd_date(message: Message, state: FSMContext, svc: Services) -> None:
+    """Открывает календарь («/date» или кнопка меню): сначала выбор года.
+
+    Вне диалога; группу требуем сразу, по спецификации /date («группа выбрана»), — иначе
+    пользователь без группы прошёл бы весь календарь и получил отказ лишь при выборе дня.
+    """
     await state.clear()
     await message.answer("Выберите год:", reply_markup=years_kb(svc.today()))
 
 
 @router.callback_query(F.data == Cb.DATE_HOME)
 async def cal_home(callback: CallbackQuery, state: FSMContext, svc: Services) -> None:
+    """«◀️ Назад» из выбора месяца к выбору года.
+
+    В отличие от остальных кнопок календаря, сбрасывает FSM — может прервать диалог, начатый
+    после открытия этого календаря: хендлер без StateFilter срабатывает и во время диалога.
+    """
     await state.clear()
     await callback.answer()
     await respond(callback, "Выберите год:", years_kb(svc.today()))
@@ -68,6 +85,7 @@ async def cal_home(callback: CallbackQuery, state: FSMContext, svc: Services) ->
 
 @router.callback_query(F.data.startswith(Cb.YEAR))
 async def cal_year(callback: CallbackQuery, svc: Services) -> None:
+    """Выбран год — показывает месяцы этого года."""
     await callback.answer()
     year = int(callback.data.removeprefix(Cb.YEAR))
     await respond(callback, f"Выберите месяц ({year}):", months_kb(year))
@@ -75,6 +93,7 @@ async def cal_year(callback: CallbackQuery, svc: Services) -> None:
 
 @router.callback_query(F.data.startswith(Cb.MONTH))
 async def cal_month(callback: CallbackQuery, svc: Services) -> None:
+    """Выбран месяц — показывает сетку дней."""
     await callback.answer()
     _, year, month = callback.data.split("_")
     title = f"Выберите день: {MONTHS[int(month) - 1]} {year}"
@@ -89,6 +108,11 @@ async def cal_empty_cell(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(Cb.DAY), WithGroup())
 async def cal_day(callback: CallbackQuery, group: Group, svc: Services) -> None:
+    """Расписание на выбранный день календаря.
+
+    Состояние FSM не трогаем: нажатие на день (даже старого календаря) не прерывает текущий
+    диалог («грабли» п. 14).
+    """
     _, year, month, day = callback.data.split("_")
     await callback.answer()
     await answer_long(
@@ -100,6 +124,10 @@ async def cal_day(callback: CallbackQuery, group: Group, svc: Services) -> None:
 
 
 async def settings_text(user: User, svc: Services) -> str:
+    """Текст экрана настроек: группа, напоминания и их время, Telegram ID.
+
+    Группа перечитывается из БД: если её удалили, показываем «не выбрана».
+    """
     group = None
     if user.group_id is not None:
         group = await svc.schedule.groups.get_by_id(user.group_id)
@@ -116,26 +144,36 @@ async def settings_text(user: User, svc: Services) -> str:
 @router.message(Command("settings"), StateFilter(None), Registered())
 @router.message(F.text == Btn.SETTINGS, StateFilter(None), Registered())
 async def cmd_settings(message: Message, state: FSMContext, user: User, svc: Services) -> None:
+    """Экран настроек («/settings» или кнопка меню); вне диалога.
+
+    Registered() вместо WithGroup: настройки доступны и без группы — здесь её можно выбрать.
+    """
     await state.clear()
     await message.answer(await settings_text(user, svc), reply_markup=settings_kb(user))
 
 
 @router.callback_query(F.data == Cb.SETTINGS_GROUP, Registered())
 async def settings_group(callback: CallbackQuery, state: FSMContext, svc: Services) -> None:
+    """Кнопка «Сменить группу» в настройках — показывает список групп на выбор."""
     await state.clear()
     await show_group_choice(callback, svc)
 
 
 @router.callback_query(F.data == Cb.SETTINGS_TOGGLE, Registered())
 async def settings_toggle(callback: CallbackQuery, user: User, svc: Services) -> None:
+    """Переключатель напоминаний: включает или выключает их и сразу пересобирает cron-задание."""
     me = await svc.users.toggle_reminders(user)
-    await svc.reminders.sync_user(me.telegram_id)
+    await svc.reminders.sync_user(me.telegram_id)  # включили — создать задание, выключили — удалить
     await callback.answer()
     await respond(callback, await settings_text(me, svc), settings_kb(me))
 
 
 @router.callback_query(F.data == Cb.SETTINGS_TIME, Registered())
 async def settings_time(callback: CallbackQuery, state: FSMContext) -> None:
+    """Кнопка «Изменить время напоминания» — начинает диалог ввода времени.
+
+    Достаточно Registered(): настройки доступны и без выбранной группы.
+    """
     await start_dialog(state, SettingsForm.reminder_time)
     await callback.answer()
     await respond(callback, "⏰ Во сколько напоминать? Отправьте время в формате ЧЧ:ММ:", cancel_kb())
@@ -143,6 +181,11 @@ async def settings_time(callback: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(SettingsForm.reminder_time, Registered())
 async def settings_time_input(message: Message, state: FSMContext, user: User, svc: Services) -> None:
+    """Шаг диалога SettingsForm.reminder_time: сохраняет время напоминания и закрывает диалог.
+
+    Неверный формат — ValidationError: on_bot_error покажет подсказку, состояние не изменится,
+    бот останется на этом же шаге.
+    """
     try:
         hour, minute = parse_hhmm(message.text or "")
     except ValueError as e:

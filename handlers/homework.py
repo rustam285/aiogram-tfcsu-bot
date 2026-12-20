@@ -1,4 +1,8 @@
-"""Домашние задания: /hw, /hw_add (FSM-диалог), /hw_done, /hw_del, /deadlines."""
+"""Домашние задания: /hw, /hw_add (FSM-диалог), /hw_done, /hw_del, /deadlines.
+
+Команды объявлены с StateFilter(None): работают только вне диалога, чтобы не перехватить ответ
+на шаге диалога («грабли» п. 1). Шаги HwForm, наоборот, фильтруются по состоянию.
+"""
 
 from __future__ import annotations
 
@@ -24,6 +28,8 @@ router = Router(name="homework")
 def _homework_id(args: str | None) -> int:
     """Аргумент команды /hw_done и /hw_del — целое положительное число."""
     value = (args or "").strip()
+    # isdigit пропускает не-ASCII цифры, а int() на части из них (надстрочные, вроде «²») падает
+    # с ValueError, поэтому дополнительно требуем isascii.
     if not (value.isascii() and value.isdigit()) or int(value) <= 0:
         raise ValidationError("Нужно указать номер задания: например, /hw_done 3. Список заданий: /hw.")
     return int(value)
@@ -32,12 +38,14 @@ def _homework_id(args: str | None) -> int:
 @router.message(Command("hw"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.HW, StateFilter(None), WithGroup())
 async def cmd_hw(message: Message, group: Group, svc: Services) -> None:
+    """Активные задания группы («/hw» или кнопка меню); вне диалога, с выбранной группой."""
     await answer_long(message, await svc.homework.list_text(group, svc.today()))
 
 
 @router.message(Command("deadlines"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.DEADLINES, StateFilter(None), WithGroup())
 async def cmd_deadlines(message: Message, group: Group, svc: Services) -> None:
+    """Ближайшие сроки («/deadlines» или кнопка меню); вне диалога, с выбранной группой."""
     await answer_long(message, await svc.homework.deadlines_text(group, svc.today()))
 
 
@@ -45,6 +53,10 @@ async def cmd_deadlines(message: Message, group: Group, svc: Services) -> None:
 async def cmd_hw_done(
     message: Message, command: CommandObject, user: User, svc: Services
 ) -> None:
+    """Отмечает задание выполненным (/hw_done <id>); право проверяет сервис — автор или администратор.
+
+    Номер не указан или неверный — ValidationError с подсказкой; вне диалога, с выбранной группой.
+    """
     homework = await svc.homework.mark_done(user, _homework_id(command.args))
     await message.answer(f"✅ Задание #{homework.id} «{one_line(homework.subject)}» отмечено выполненным.")
 
@@ -53,6 +65,10 @@ async def cmd_hw_done(
 async def cmd_hw_del(
     message: Message, command: CommandObject, user: User, svc: Services
 ) -> None:
+    """Удаляет задание (/hw_del <id>); право проверяет сервис — автор или администратор.
+
+    Номер не указан или неверный — ValidationError с подсказкой; вне диалога, с выбранной группой.
+    """
     homework = await svc.homework.delete(user, _homework_id(command.args))
     await message.answer(f"🗑 Задание #{homework.id} «{one_line(homework.subject)}» удалено.")
 
@@ -63,6 +79,10 @@ async def cmd_hw_del(
 @router.message(Command("hw_add"), StateFilter(None), WithGroup())
 @router.message(F.text == Btn.HW_ADD, StateFilter(None), WithGroup())
 async def cmd_hw_add(message: Message, state: FSMContext, group: Group) -> None:
+    """Начинает диалог добавления задания («/hw_add» или кнопка меню): первый шаг — предмет.
+
+    Вне диалога и с выбранной группой; дальнейшие шаги проверяют только Registered (см. hw_subject).
+    """
     await start_dialog(state, HwForm.subject)
     await message.answer(
         f"➕ Новое задание для группы {group.name} — его увидит вся группа.\n\n"
@@ -73,6 +93,11 @@ async def cmd_hw_add(message: Message, state: FSMContext, group: Group) -> None:
 
 @router.message(HwForm.subject, Registered())
 async def hw_subject(message: Message, state: FSMContext) -> None:
+    """Шаг HwForm.subject: сохраняет предмет и переходит к описанию.
+
+    Registered вместо WithGroup: группа проверена при /hw_add, а диалог не переживает перезапуск
+    (MemoryStorage, «грабли» п. 12) — значит, начат он был только при выбранной группе.
+    """
     subject = clean_required(message.text, SUBJECT_LIMIT, "Предмет")
     await state.update_data(subject=subject)
     await state.set_state(HwForm.description)
@@ -81,6 +106,10 @@ async def hw_subject(message: Message, state: FSMContext) -> None:
 
 @router.message(HwForm.description, Registered())
 async def hw_description(message: Message, state: FSMContext) -> None:
+    """Шаг HwForm.description: сохраняет описание и переходит к сроку.
+
+    Описание, в отличие от предмета, многострочное (keep_lines=True).
+    """
     description = clean_required(
         message.text, DESCRIPTION_LIMIT, "Описание", keep_lines=True
     )
@@ -91,9 +120,14 @@ async def hw_description(message: Message, state: FSMContext) -> None:
 
 @router.message(HwForm.due_date, Registered())
 async def hw_due_date(message: Message, state: FSMContext, user: User, svc: Services) -> None:
-    """Срок в прошлом или неверный формат — бот объясняет ошибку и ждёт новую дату."""
+    """Шаг HwForm.due_date: сохраняет задание целиком и завершает диалог.
+
+    Срок в прошлом или неверный формат — бот объясняет ошибку и ждёт новую дату на этом же шаге.
+    """
     form = await state.get_data()
-    due = parse_due_date(message.text, svc.today())  # ValidationError → повторный запрос
+    # ValidationError уйдёт в on_bot_error: бот покажет подсказку, состояние не тронет —
+    # останемся на шаге due_date и дождёмся новой даты.
+    due = parse_due_date(message.text, svc.today())
     homework = await svc.homework.add(user, form["subject"], form["description"], due)
     await state.clear()
     await message.answer(

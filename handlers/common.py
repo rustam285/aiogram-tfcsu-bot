@@ -4,6 +4,9 @@
 * system_router — /help и /cancel работают на любом шаге диалога, поэтому подключается первым;
 * router — /start, выбор группы и fallback; подключается ПОСЛЕДНИМ, чтобы fallback
   (п. 23 ТЗ: обработка неправильных команд) срабатывал только если никто другой не ответил.
+
+Все команды, кроме /help и /cancel, объявлены с StateFilter(None) («грабли» п. 1: без фильтра
+хендлер срабатывал бы в любом состоянии FSM и перехватывал бы ответ на шаге диалога).
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ def commands_text(is_admin: bool) -> str:
 
 
 def help_text(is_admin: bool) -> str:
+    """Текст /help: описание бота и список команд; администратору — с /admin."""
     return (
         "❓ Я бот расписания и домашних заданий Троицкого филиала ЧелГУ.\n"
         "Покажу расписание вашей группы, помогу вести домашние задания "
@@ -62,12 +66,20 @@ def help_text(is_admin: bool) -> str:
 
 @system_router.message(Command("help"))
 async def cmd_help(message: Message, user: User | None) -> None:
+    """Показывает справку — на любом шаге диалога, поэтому без StateFilter.
+
+    Администратору в списке команд добавляется /admin; сам диалог /help не прерывает.
+    """
     await answer_long(message, help_text(user is not None and user.is_admin))
 
 
 @system_router.message(Command("cancel"))
 @system_router.callback_query(F.data == Cb.CANCEL)
 async def cmd_cancel(event: Event, state: FSMContext) -> None:
+    """Прерывает FSM-диалог («/cancel» или кнопка «❌ Отмена»); без диалога — «отменять нечего».
+
+    Без StateFilter, как /help: команда должна работать на любом шаге диалога.
+    """
     was_active = await state.get_state() is not None
     await state.clear()
     text = "❌ Диалог отменён. Выберите действие в меню ⬇️" if was_active else "Активного диалога нет — отменять нечего."
@@ -82,6 +94,7 @@ async def cmd_cancel(event: Event, state: FSMContext) -> None:
 
 
 def start_text(user: User) -> str:
+    """Приветствие после /start: краткое описание бота и подсказка про меню и /help."""
     return (
         f"Привет, {user.first_name}! 👋\n"
         "Я бот расписания и домашних заданий Троицкого филиала ЧелГУ.\n\n"
@@ -94,6 +107,10 @@ def start_text(user: User) -> str:
 
 @router.message(Command("start"), StateFilter(None))
 async def cmd_start(message: Message, state: FSMContext, svc: Services) -> None:
+    """Регистрирует или обновляет пользователя, показывает меню; без группы — сразу список групп.
+
+    StateFilter(None): команда выполняется только вне диалога.
+    """
     await state.clear()
     telegram_user = message.from_user
     if telegram_user is None:  # в личном чате не бывает
@@ -109,7 +126,11 @@ async def cmd_start(message: Message, state: FSMContext, svc: Services) -> None:
 async def on_group_pick(
     callback: CallbackQuery, state: FSMContext, user: User | None, svc: Services
 ) -> None:
-    """Студент выбрал группу (после /start или в /settings)."""
+    """Студент выбрал группу (после /start или в /settings).
+
+    Кнопка могла остаться от старого списка: если группу уже удалили, сообщаем об этом
+    понятным текстом («грабли» п. 15), а не падаём.
+    """
     await state.clear()
     if user is None:
         return await notify(callback, NOT_REGISTERED)
@@ -119,6 +140,7 @@ async def on_group_pick(
     me = await svc.users.set_group(user.telegram_id, group.id)
     await callback.answer(f"Ваша группа: {group.name}")
     await respond(callback, f"✅ Ваша группа: {group.name}")
+    # reply-меню нельзя поставить правкой — отправляем отдельным сообщением
     await callback.bot.send_message(
         chat_id(callback), "Выберите действие на клавиатуре меню ⬇️", reply_markup=main_menu(me.is_admin)
     )
@@ -129,7 +151,11 @@ async def on_group_pick(
 
 @router.message()
 async def fallback(message: Message, user: User | None) -> None:
-    """Любой неопознанный ввод вне команд и шагов диалога — подсказка со списком команд."""
+    """Любой неопознанный ввод вне команд и шагов диалога — подсказка со списком команд.
+
+    Роутер подключён последним: сюда доходит только то, что не перехватили команды, шаги диалогов
+    и другие хендлеры сообщений; для кнопок ту же последнюю черту держит stale_callback ниже.
+    """
     is_admin = user is not None and user.is_admin
     await answer_long(
         message,
@@ -141,5 +167,9 @@ async def fallback(message: Message, user: User | None) -> None:
 
 @router.callback_query()
 async def stale_callback(callback: CallbackQuery) -> None:
-    """Кнопка от старого меню или от чужого шага диалога — не оставляем её «висеть»."""
+    """Кнопка от старого меню или от чужого шага диалога — не оставляем её «висеть».
+
+    Сюда попадает callback, не подошедший ни одному хендлеру выше: отвечаем всплывающим окном
+    «Кнопка устарела», а не трейсбеком («грабли» п. 15).
+    """
     await callback.answer("Кнопка устарела — отправьте команду ещё раз.")

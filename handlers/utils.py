@@ -16,6 +16,7 @@ NO_GROUPS = "В базе пока нет ни одной группы. Обра�
 NO_RIGHTS = "⛔ Эта функция только для администратора."
 CHOOSE_GROUP = "Выберите свою группу:"
 
+# События, с которыми работают хендлеры и фильтры: бот принимает только личные сообщения.
 Event = Message | CallbackQuery
 
 
@@ -39,8 +40,10 @@ async def respond(event: Event, text: str, reply_markup: InlineKeyboardMarkup | 
                 await target.edit_text(text, reply_markup=reply_markup)
                 return
             except TelegramBadRequest as e:
+                # Telegram отклоняет правку при совпадении содержимого («message is not modified»):
+                # повторное нажатие той же кнопки — не ошибка, оставляем сообщение как есть.
                 if "message is not modified" in (e.message or "").lower():
-                    return  # содержимое не изменилось — оставляем как есть
+                    return
     await event.bot.send_message(chat_id(event), text, reply_markup=reply_markup)
 
 
@@ -61,7 +64,7 @@ async def start_dialog(state: FSMContext, first: State, **data: object) -> None:
 async def show_group_choice(event: Event, svc: Services) -> None:
     """Предлагает выбрать группу из списка (или сообщает, что групп пока нет)."""
     if isinstance(event, CallbackQuery):
-        await event.answer()
+        await event.answer()  # снимаем «часики» с кнопки
     groups = await svc.schedule.groups.get_all()
     if not groups:
         return await respond(event, NO_GROUPS)
