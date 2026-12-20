@@ -43,6 +43,7 @@ WEEKDAY_ALIASES: dict[str, int] = {
     "вс": 7, "воскресенье": 7,
 }
 
+# Возможные типы пар: значения совпадают с выбором в диалоге пары, но сама константа в коде не используется
 LESSON_TYPES: tuple[str, ...] = ("лекция", "пз", "лб")
 
 WEEK_LABELS: dict[int, str] = {
@@ -68,11 +69,15 @@ def week_number(day: date) -> int:
 
     Формула как на сайте расписания:
     ((ISO-неделя дня − ISO-неделя начала учебного года) % 2) + 1.
+    В ISO-год с 53 неделями (2026/27, 2032/33) последняя неделя декабря и первая
+    января получают одинаковый номер — бот намеренно ведёт себя как сайт
+    расписания (тест test_iso_week_53_quirk_is_kept_as_on_the_site).
     """
     return (day.isocalendar().week - academic_year_start(day).isocalendar().week) % 2 + 1
 
 
 def week_label(number: int) -> str:
+    """Подпись учебной недели: «1-я неделя (нечётная)» или «2-я неделя (чётная)»."""
     return WEEK_LABELS[number]
 
 
@@ -91,6 +96,7 @@ def lessons_for(lessons: Iterable[Lesson], weekday: int, week: int) -> list[Less
             if lesson.weekday == weekday
             and (lesson.week_number is None or lesson.week_number == week)
         ),
+        # NULL («на обеих неделях») — первым среди пар с одинаковым номером
         key=lambda lesson: (lesson.pair_number, lesson.week_number or 0),
     )
 
@@ -157,6 +163,7 @@ class ScheduleService:
     """Готовые тексты расписания для хендлеров и напоминаний."""
 
     def __init__(self, db: Database) -> None:
+        """Репозитории групп и пар поверх общего объекта Database (соединение открывается на каждый вызов)."""
         self.groups = GroupRepository(db)
         self.lessons = LessonRepository(db)
 

@@ -7,6 +7,11 @@ from typing import TypeVar
 _T = TypeVar("_T")
 
 
+# Проверки доступа — исключения, а не фильтры с ответом: фильтр, который сам ответил
+# и вернул False, доводит обновление до fallback, и пользователь получает два ответа.
+# NotRegistered / GroupNotSelected (подклассы BotError из handlers/guards.py),
+# их ловит on_access_error. Кнопка от старого меню даёт BotError или «Кнопка устарела»
+# (stale_callback) — с понятным текстом, а не трейсбек.
 class BotError(Exception):
     """Базовая ошибка: её текст предназначен пользователю (без трейсбека)."""
 

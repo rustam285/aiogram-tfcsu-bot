@@ -52,7 +52,7 @@ def parse_due_date(text: str | None, today: date) -> date:
 
 def plural_days(number: int) -> str:
     """1 день, 2 дня, 5 дней, 21 день."""
-    if number % 100 in (11, 12, 13, 14):
+    if number % 100 in (11, 12, 13, 14):  # исключения 11–14 важнее последней цифры
         return "дней"
     if number % 10 == 1:
         return "день"
@@ -142,10 +142,15 @@ class HomeworkService:
     """Операции с заданиями; проверяет права (автор или администратор)."""
 
     def __init__(self, db: Database) -> None:
+        """Репозиторий домашних заданий поверх общего объекта Database (соединение открывается на каждый вызов)."""
         self.homework = HomeworkRepository(db)
 
     async def add(self, user: User, subject: str, description: str, due_date: date) -> Homework:
-        """Новое задание в группу пользователя; сразу видно всей группе."""
+        """Новое задание в группу пользователя; сразу видно всей группе.
+
+        NotFoundError — если группа ещё не выбрана; ValidationError — если предмет
+        или описание пустые или длиннее лимита.
+        """
         if user.group_id is None:
             raise NotFoundError("Сначала выберите группу — команда /settings.")
         return await self.homework.add(
@@ -157,10 +162,12 @@ class HomeworkService:
         )
 
     async def list_text(self, group: Group, today: date) -> str:
+        """Готовый текст /hw: активные задания группы по возрастанию срока."""
         items = await self.homework.list_active(group.id)
         return format_homework_list(group.name, items, today)
 
     async def deadlines_text(self, group: Group, today: date) -> str:
+        """Готовый текст /deadlines (форматирование и порядок — в format_deadlines)."""
         items = await self.homework.list_active(group.id)
         return format_deadlines(group.name, items, today)
 
@@ -170,7 +177,10 @@ class HomeworkService:
         return format_due_soon(items, today)
 
     async def mark_done(self, user: User, homework_id: int) -> Homework:
-        """Отмечает задание выполненным. Разрешено автору и администратору."""
+        """Отмечает задание выполненным; разрешено автору и администратору.
+
+        ValidationError — если задание уже отмечено выполненным.
+        """
         homework = await self._get_editable(user, homework_id)
         if homework.is_done:
             raise ValidationError(f"Задание #{homework_id} уже отмечено выполненным.")
@@ -178,7 +188,7 @@ class HomeworkService:
         return expect_found(updated, f"Задание с id {homework_id} не найдено.")
 
     async def delete(self, user: User, homework_id: int) -> Homework:
-        """Удаляет задание. Разрешено автору и администратору."""
+        """Удаляет задание и возвращает его. Разрешено автору и администратору."""
         homework = await self._get_editable(user, homework_id)
         await self.homework.delete(homework_id)
         return homework
@@ -190,6 +200,7 @@ class HomeworkService:
             raise NotFoundError(
                 f"Задание с id {homework_id} не найдено. Список заданий: /hw."
             )
+        # created_by NULL — демо-задания или автор удалён (SET NULL): править может только администратор
         if not user.is_admin and homework.created_by != user.telegram_id:
             raise PermissionDeniedError(
                 "Это задание добавили не вы: изменить или удалить его может "
