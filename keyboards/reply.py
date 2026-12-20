@@ -1,4 +1,8 @@
-"""Reply-клавиатура главного меню — те же действия, что и команды."""
+"""Reply-клавиатура главного меню — те же действия, что и команды.
+
+Кнопки дублируют команды и, как команды, прерывают диалог: middleware диспетчера видит
+их тексты в MENU_TEXTS и сбрасывает FSM перед выполнением.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +10,11 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
 
 class Btn:
-    """Тексты кнопок главного меню."""
+    """Тексты кнопок главного меню.
+
+    Хендлеры сравнивают с ними текст сообщения (F.text == Btn.…): изменив текст здесь,
+    нужно поменять и фильтры хендлеров.
+    """
 
     TODAY = "📅 Сегодня"
     TOMORROW = "🔜 Завтра"
@@ -19,6 +27,8 @@ class Btn:
     ADMIN = "🛠 Админ-панель"
 
 
+# Кнопки меню прерывают диалог, как команды: dispatcher.interrupts_dialog проверяет по этому
+# набору, надо ли сбросить FSM перед выполнением.
 MENU_TEXTS = frozenset(
     {
         Btn.TODAY,
@@ -35,6 +45,7 @@ MENU_TEXTS = frozenset(
 
 
 def main_menu(is_admin: bool) -> ReplyKeyboardMarkup:
+    """Reply-меню после /start и выбора группы; администратору добавляется «🛠 Админ-панель»."""
     rows = [
         [Btn.TODAY, Btn.TOMORROW],
         [Btn.WEEK, Btn.DATE],
