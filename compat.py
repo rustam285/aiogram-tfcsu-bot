@@ -13,6 +13,7 @@ from pydantic import FailFast
 
 
 def _fail_fast_hash(self: FailFast) -> int:
+    """Хеш по классу и значениям полей — тем же, что участвуют в сравнении на равенство."""
     return hash((type(self), tuple(sorted(self.__dict__.items()))))
 
 

@@ -10,19 +10,23 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+# На Windows для zoneinfo нужен пакет tzdata (есть в requirements.txt).
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent
-ENV_FILE = BASE_DIR / ".env"
+ENV_FILE = BASE_DIR / ".env"  # .env ищется рядом с config.py, а не в текущей папке запуска
 
-DEFAULT_TIMEZONE = "Asia/Yekaterinburg"
-DEFAULT_DB_PATH = "data/bot.db"
-DEFAULT_REMINDER_TIME = "07:00"
+# Значения по умолчанию для необязательных переменных .env (подробности — project.md, раздел 8.1).
+DEFAULT_TIMEZONE = "Asia/Yekaterinburg"  # когда TIMEZONE в .env нет
+DEFAULT_DB_PATH = "data/bot.db"  # когда DB_PATH нет; относительный путь — от папки проекта
+DEFAULT_REMINDER_TIME = "07:00"  # когда переменной нет; действует только при регистрации
 
+# Формат токена, который выдаёт @BotFather: <числовой id>:<латиница, цифры, «-» и «_»>.
 _TOKEN_RE = re.compile(r"^[0-9]+:[A-Za-z0-9_-]+$")
-_NUMBER_RE = re.compile(r"^[0-9]+$")
+_NUMBER_RE = re.compile(r"^[0-9]+$")  # ADMIN_ID — только цифры
+# Ведущий ноль в часах не обязателен: «7:05» и «07:05» — одно и то же время.
 _TIME_RE = re.compile(r"^([01]?[0-9]|2[0-3]):([0-5][0-9])$")
 
 
@@ -38,7 +42,7 @@ class Settings:
     admin_id: int
     timezone: ZoneInfo
     db_path: Path
-    default_reminder_time: str  # «ЧЧ:ММ» — для новых пользователей
+    default_reminder_time: str  # «ЧЧ:ММ»; применяется только при регистрации новых пользователей
 
 
 def parse_hhmm(text: str) -> tuple[int, int]:
@@ -50,6 +54,7 @@ def parse_hhmm(text: str) -> tuple[int, int]:
 
 
 def _timezone(name: str) -> ZoneInfo:
+    """Имя пояса IANA → ZoneInfo; неизвестное имя — ConfigError с подсказкой-примером."""
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, KeyError) as e:
@@ -59,11 +64,13 @@ def _timezone(name: str) -> ZoneInfo:
 
 
 def _db_path(raw: str) -> Path:
+    """Путь к базе: пустая строка — DEFAULT_DB_PATH, относительный путь — от BASE_DIR."""
     path = Path(raw or DEFAULT_DB_PATH)
     return path if path.is_absolute() else BASE_DIR / path
 
 
 def _reminder_time(raw: str) -> str:
+    """Время напоминания: пустая строка — DEFAULT_REMINDER_TIME, остальное — к виду «ЧЧ:ММ»."""
     hour, minute = parse_hhmm(raw or DEFAULT_REMINDER_TIME)
     return f"{hour:02d}:{minute:02d}"
 

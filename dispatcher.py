@@ -4,7 +4,7 @@
 1. common.system_router — /help и /cancel (работают на любом шаге диалога);
 2. admin, homework, student — команды, FSM-шаги и кнопки;
 3. common.router — /start и fallback для неправильных команд. Он подключается ПОСЛЕДНИМ,
-   поэтому срабатывает, только если обновление не подошло ни одному хендлеру выше (п. 23 ТЗ).
+   поэтому срабатывает, только если обновление не подошло ни одному хендлеру выше (README, раздел 7, п. 23).
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ async def cancel_dialog_on_command(handler: _Handler, event: Update, data: dict[
         and data.get("raw_state") is not None
     ):
         await context.clear()
-        data["raw_state"] = None  # StateFilter хендлеров читает состояние отсюда
+        data["raw_state"] = None  # сброс виден фильтрам в этом же обновлении: сработает StateFilter(None)
     return await handler(event, data)
 
 
@@ -68,9 +68,11 @@ async def load_user(handler: _Handler, event: Message | CallbackQuery, data: dic
 
 
 async def on_access_error(event: ErrorEvent, svc: Services) -> None:
-    """Нет регистрации или группы (фильтры Registered / WithGroup): подсказка вместо ответа.
+    """Нет регистрации или группы (NotRegistered / GroupNotSelected): подсказка вместо ответа.
 
-    Обновление считается обработанным — до fallback с подсказкой «Не понимаю» оно не доходит.
+    Фильтры Registered / WithGroup сообщают об отказе исключением, а не возвратом False —
+    иначе обновление дошло бы до fallback и пользователь получил бы два ответа.
+    Ответивший обработчик (вернувший не UNHANDLED) считается справившимся, до fallback не доходит.
     """
     update = event.update
     target = update.message or update.callback_query
@@ -109,8 +111,14 @@ async def on_unexpected_error(event: ErrorEvent, bot: Bot) -> None:
 
 
 def create_dispatcher(services: Services) -> Dispatcher:
-    """Диспетчер со всеми роутерами. FSM-хранилище — MemoryStorage (по умолчанию)."""
+    """Собирает диспетчер: middlewares, порядок роутеров, обработчики ошибок.
+
+    FSM-хранилище — MemoryStorage (по умолчанию): после перезапуска бота диалоги сбрасываются,
+    пользователь, прерванный посреди диалога, начинает его заново.
+    """
     dp = Dispatcher()
+    # Сервисы кладутся в данные диспетчера, а не в замыкание, чтобы тесты могли подменить svc:
+    # Router нельзя подключить к двум Dispatcher, поэтому диспетчер собирается один на весь прогон.
     dp["svc"] = services
     dp.update.outer_middleware(cancel_dialog_on_command)
     dp.message.outer_middleware(load_user)
@@ -119,6 +127,8 @@ def create_dispatcher(services: Services) -> Dispatcher:
     dp.include_routers(
         common.system_router, admin.router, homework.router, student.router, common.router
     )
+    # Обработчики ошибок — от частных к общим: исключение получает первый подходящий
+    # по ExceptionTypeFilter, а ответивший (вернувший не UNHANDLED) останавливает поиск.
     dp.errors.register(on_access_error, ExceptionTypeFilter(NotRegistered, GroupNotSelected))
     dp.errors.register(on_bot_error, ExceptionTypeFilter(BotError))
     dp.errors.register(on_unexpected_error)

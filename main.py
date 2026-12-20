@@ -56,9 +56,15 @@ async def set_commands(bot: Bot, admin_id: int) -> None:
 
 
 async def run(settings: Settings) -> None:
+    """Запускает бота: база, демо-данные, Bot и Dispatcher, затем long polling.
+
+    В finally останавливает планировщик и закрывает сессию — при любом исходе.
+    """
     db = Database(settings.db_path)
     await db.init_schema()
     today = datetime.now(settings.timezone).date()
+    # Демо-данные создаются на любой пустой базе, не только «в разработке»:
+    # удалили все группы — при следующем старте появятся снова.
     if await seed_if_empty(db, today):
         logger.info("База была пуста — созданы демо-данные (группы ТСПД-201 и ТСПД-202)")
 
@@ -74,13 +80,22 @@ async def run(settings: Settings) -> None:
         # handle_as_tasks=False: обновления обрабатываются по очереди, как того требуют диалоги
         await dp.start_polling(bot, handle_as_tasks=False, polling_timeout=30, close_bot_session=False)
     finally:
+        # Сначала планировщик (асинхронный shutdown дожидается остановки заданий):
+        # его напоминания отправляются через сессию бота, закрывать её раньше нельзя.
         await services.reminders.shutdown()
         await bot.session.close()
         logger.info("Бот остановлен.")
 
 
 def main() -> int:
+    """Точка входа: логирование, чтение .env, запуск run().
+
+    Код выхода: 0 — успешная остановка, 1 — ошибка конфигурации или токен не принят Telegram;
+    start.bat передаёт его наружу.
+    """
     setup_logging()
+    # Selector-петля вместо Proactor (в Windows он по умолчанию с Python 3.8): известное обходное решение
+    # для aiohttp, который на Proactor при выходе печатал «RuntimeError: Event loop is closed» (aiogram #863).
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     try:

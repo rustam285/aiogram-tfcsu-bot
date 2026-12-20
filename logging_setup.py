@@ -1,4 +1,4 @@
-"""Логирование в консоль и файл logs/bot.log (с ротацией)."""
+"""Логирование в консоль и файл logs/bot.log: уровень INFO, ротация 1 МБ, 5 старых файлов."""
 
 from __future__ import annotations
 
@@ -15,7 +15,10 @@ _FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 
 
 def setup_logging() -> None:
-    """Настраивает корневой логгер. Вызывается один раз при старте бота."""
+    """Настраивает корневой логгер (уровень INFO): файл с ротацией и вывод в консоль.
+
+    Вызывается один раз при старте бота: повторный вызов добавил бы дублирующие хендлеры.
+    """
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):  # консоль Windows: кириллица и emoji без ошибок кодировки
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -25,6 +28,7 @@ def setup_logging() -> None:
 
     root = logging.getLogger()
     root.setLevel(logging.INFO)
+    # Переполненный файл переименовывается в bot.log.1 … bot.log.5.
     file_handler = RotatingFileHandler(
         LOG_FILE, maxBytes=1_000_000, backupCount=5, encoding="utf-8"
     )
@@ -35,4 +39,6 @@ def setup_logging() -> None:
     console.setFormatter(formatter)
     root.addHandler(console)
 
+    # DEBUG-записи aiohttp.client о каждом long polling-запросе; WARNING отсекает шум,
+    # даже если уровень корневого логгера понизят.
     logging.getLogger("aiohttp").setLevel(logging.WARNING)

@@ -25,9 +25,11 @@ from services import Services, create_services
 
 T = TypeVar("T")
 
-ADMIN_ID = 5
+ADMIN_ID = 5  # условный Telegram ID администратора в тестах (настоящие токен и сеть тестам не нужны)
+# Фиксированное «сегодня»: фикстура services подменяет svc.today, и все ожидания тестов —
+# день недели, чётность недели, состав расписания и сроки демо-ДЗ — считаются от этой даты.
 TODAY = date(2026, 12, 19)  # суббота; 14–19.12 — 2-я (чётная) неделя учебного года 2026/27
-TEST_TIMEZONE = ZoneInfo("Asia/Yekaterinburg")
+TEST_TIMEZONE = ZoneInfo("Asia/Yekaterinburg")  # пояс по умолчанию из config.py
 
 
 def run_async(coroutine: Awaitable[T]) -> T:
@@ -37,6 +39,7 @@ def run_async(coroutine: Awaitable[T]) -> T:
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    """Настройки тестов: тестовый токен «1:TEST», временная база, пояс TEST_TIMEZONE, «07:00»."""
     return Settings(
         bot_token="1:TEST",
         admin_id=ADMIN_ID,
@@ -56,9 +59,14 @@ def database(settings: Settings) -> Database:
 
 @pytest.fixture
 def services(settings: Settings) -> Services:
-    """Сервисы поверх временной базы с демо-данными; «сегодня» зафиксировано в TODAY."""
+    """Сервисы поверх временной базы с демо-данными; «сегодня» зафиксировано в TODAY.
+
+    Дату подменяет сам svc.today — сервисы и хендлеры берут её только оттуда,
+    поэтому ожидания тестов (чётность недели, состав расписания) считаются от фиксированного дня.
+    """
 
     async def prepare() -> Services:
+        """База с демо-данными и сервисы, у которых подменено svc.today."""
         database = Database(settings.db_path)
         await database.init_schema()
         await seed_if_empty(database, TODAY)
