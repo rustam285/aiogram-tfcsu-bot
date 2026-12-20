@@ -23,6 +23,8 @@ from .repository import GroupRepository, HomeworkRepository, LessonRepository
 # (день недели 1–7, неделя 1/2/None=обе, номер пары, предмет, тип, аудитория, преподаватель)
 LessonSeed = tuple[int, int | None, int, str, str | None, str | None, str | None]
 
+# Состав пар и демо-заданий завязан на тесты: conftest.TODAY = 2026-12-19 (суббота, 2-я неделя),
+# и тесты ждут именно эти пары и сроки; правка словарей ниже ломает их ожидания
 DEMO_LESSONS: dict[str, list[LessonSeed]] = {
     "ТСПД-201": [
         # --- неделя I (нечётная) ---
@@ -73,6 +75,7 @@ DEMO_LESSONS: dict[str, list[LessonSeed]] = {
 # (сдвиг срока в днях от сегодняшнего дня, предмет, описание)
 HomeworkSeed = tuple[int, str, str]
 
+# Всего 5 заданий на обе группы: −1 — просроченное, 0 — срок сегодня, +2 (два), +5
 DEMO_HOMEWORK: dict[str, list[HomeworkSeed]] = {
     "ТСПД-201": [
         (-1, "Математическая логика и теория алгоритмов", "Конспект: нормальные алгоритмы Маркова"),
@@ -87,7 +90,12 @@ DEMO_HOMEWORK: dict[str, list[HomeworkSeed]] = {
 
 
 async def seed_if_empty(db: Database, today: date) -> bool:
-    """Создаёт демо-данные, если в базе нет ни одной группы. Возвращает True, если создала."""
+    """Создаёт демо-данные, если в базе нет ни одной группы. Возвращает True, если создала.
+
+    Пустая база — любая, не только в разработке: удалил все группы — при следующем
+    старте демо-данные вернутся. Для базы без демо-данных следите, чтобы хотя бы одна
+    группа существовала, или правьте эту функцию.
+    """
     groups = GroupRepository(db)
     if await groups.get_all():
         return False
@@ -113,15 +121,18 @@ async def seed_if_empty(db: Database, today: date) -> bool:
 
 
 async def _wipe(db: Database) -> None:
+    """Удаляет все строки из всех четырёх таблиц (для --reset)."""
     async with db.connect() as conn:
+        # порядок от зависимых таблиц к groups: не полагаемся на каскад и SET NULL
         for table in ("homework", "lessons", "users", "groups"):
             await conn.execute(f"DELETE FROM {table}")
-        await conn.commit()
+        await conn.commit()  # aiosqlite сам не коммитит при выходе из with
 
 
 async def _run(reset: bool) -> bool:
+    """Создаёт схему, при reset очищает базу и заполняет её демо-данными при пустоте."""
     db = Database(read_db_path())
-    today = datetime.now(read_timezone()).date()
+    today = datetime.now(read_timezone()).date()  # «сегодня» в поясе проекта: от него считаются сроки
     await db.init_schema()
     if reset:
         await _wipe(db)
@@ -129,6 +140,7 @@ async def _run(reset: bool) -> bool:
 
 
 def main() -> int:
+    """CLI: `python -m db.seed [--reset]`; возвращает код выхода процесса (всегда 0)."""
     parser = argparse.ArgumentParser(description="Демо-данные бота «Расписание ЧелГУ»")
     parser.add_argument(
         "--reset",

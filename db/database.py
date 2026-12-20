@@ -8,7 +8,7 @@ from pathlib import Path
 
 import aiosqlite
 
-BUSY_TIMEOUT_MS = 10000  # ≥ 5000 мс по ТЗ
+BUSY_TIMEOUT_MS = 10000  # ждать занятую базу до 10 с вместо ошибки SQLITE_BUSY (≥ 5000 мс по ТЗ)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS groups (
@@ -62,23 +62,36 @@ class Database:
     """Файл БД. Соединение открывается на каждый вызов: это дёшево и не блокирует event loop."""
 
     def __init__(self, path: Path) -> None:
+        """Запоминает путь к файлу базы; сам файл и папка data/ могут ещё не существовать."""
         self.path = path
 
     @asynccontextmanager
     async def connect(self) -> AsyncIterator[aiosqlite.Connection]:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        """Открывает соединение с базой и настраивает его: Row, WAL, busy_timeout, внешние ключи.
+
+        foreign_keys и busy_timeout действуют только на текущее соединение, поэтому
+        включаются на каждый вызов; WAL хранится в файле базы, повторный PRAGMA безвреден.
+        Выход из контекстного менеджера закрывает соединение, но изменения не фиксирует —
+        каждый метод записи обязан вызвать commit() сам (aiosqlite не делает это сам).
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True)  # папка data/ не в git и создаётся здесь
         db = await aiosqlite.connect(self.path)
-        db.row_factory = aiosqlite.Row
+        db.row_factory = aiosqlite.Row  # доступ к колонкам по имени: row["name"]
         await db.execute("PRAGMA journal_mode=WAL")
         await db.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-        await db.execute("PRAGMA foreign_keys=ON")
+        await db.execute("PRAGMA foreign_keys=ON")  # в SQLite внешние ключи по умолчанию выключены
         try:
             yield db
         finally:
             await db.close()
 
     async def init_schema(self) -> None:
-        """Создаёт таблицы, если их ещё нет (идемпотентно)."""
+        """Создаёт таблицы и индексы, если их ещё нет (идемпотентно).
+
+        Миграций схемы нет: CREATE TABLE IF NOT EXISTS создаёт только недостающие
+        таблицы, а новую колонку в существующей базе нужно добавлять вручную
+        (ALTER TABLE), иначе запросы к ней упадут.
+        """
         async with self.connect() as db:
             await db.executescript(SCHEMA)
-            await db.commit()
+            await db.commit()  # aiosqlite сам не коммитит при выходе из with
