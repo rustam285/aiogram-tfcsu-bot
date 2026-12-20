@@ -39,7 +39,10 @@ def _clean_text(field: str, value: str | None) -> str | None:
 
 
 class AdminService:
+    """Группы, пары и роли; операции записи проверяют ввод и существование объекта."""
+
     def __init__(self, db: Database, settings: Settings) -> None:
+        """Репозитории групп, пар, заданий и пользователей; settings нужен для проверки ADMIN_ID."""
         self.groups = GroupRepository(db)
         self.lessons = LessonRepository(db)
         self.homework = HomeworkRepository(db)
@@ -49,13 +52,20 @@ class AdminService:
     # -- группы -----------------------------------------------------------------------
 
     async def create_group(self, name: str) -> Group:
+        """Создаёт группу; AlreadyExistsError — если имя уже занято (без учёта регистра)."""
         return await self._save_group_name(None, name)
 
     async def rename_group(self, group_id: int, name: str) -> Group:
+        """Переименовывает группу.
+
+        NotFoundError — если группа уже удалена; AlreadyExistsError — если новое имя
+        занято другой группой (без учёта регистра).
+        """
         await self.get_group(group_id)
         return await self._save_group_name(group_id, name)
 
     async def get_group(self, group_id: int) -> Group:
+        """Группа по id; NotFoundError — если её уже удалили из панели."""
         return expect_found(
             await self.groups.get_by_id(group_id),
             "Группа не найдена — возможно, она уже удалена.",
@@ -72,7 +82,11 @@ class AdminService:
         return await self.lessons.count(group_id), await self.homework.count(group_id)
 
     async def _save_group_name(self, group_id: int | None, raw: str) -> Group:
-        """Создаёт группу (group_id=None) или переименовывает существующую."""
+        """Создаёт группу (group_id=None) или переименовывает существующую.
+
+        Уникальность имени проверяется без учёта регистра (casefold); AlreadyExistsError,
+        если такое имя оказалось у другой группы.
+        """
         name = clean_required(raw, GROUP_NAME_LIMIT, "Название группы")
         folded = name.casefold()
         for other in await self.groups.get_all():
@@ -97,6 +111,11 @@ class AdminService:
         room: str | None,
         teacher: str | None,
     ) -> Lesson:
+        """Добавляет пару группе; NotFoundError — если группа не существует.
+
+        Текстовые поля чистятся и проверяются по лимитам _TEXT_FIELDS; ValidationError —
+        при пустом предмете или превышении лимита.
+        """
         await self.get_group(group_id)
         return await self.lessons.add(
             group_id,
@@ -120,12 +139,14 @@ class AdminService:
         return expect_found(updated, "Пара не найдена — возможно, она уже удалена.")
 
     async def get_lesson(self, lesson_id: int) -> Lesson:
+        """Пара по id; NotFoundError — если она уже удалена."""
         return expect_found(
             await self.lessons.get(lesson_id),
             "Пара не найдена — возможно, она уже удалена.",
         )
 
     async def delete_lesson(self, lesson_id: int) -> Lesson:
+        """Удаляет пару и возвращает её состояние до удаления."""
         lesson = await self.get_lesson(lesson_id)
         await self.lessons.delete(lesson_id)
         return lesson
@@ -133,10 +154,16 @@ class AdminService:
     # -- роли -------------------------------------------------------------------------
 
     async def grant_admin(self, telegram_id: int) -> User:
+        """Выдаёт роль администратора; NotFoundError — если пользователь ни разу не нажимал /start."""
         await self._get_user(telegram_id)
         return await self.users.set_role(telegram_id, ROLE_ADMIN)
 
     async def revoke_admin(self, telegram_id: int) -> User:
+        """Снимает роль администратора.
+
+        PermissionDeniedError — если это главный администратор (ADMIN_ID из .env);
+        NotFoundError — если пользователь не найден.
+        """
         if telegram_id == self.settings.admin_id:
             raise PermissionDeniedError(
                 "Нельзя снять роль у главного администратора (ADMIN_ID из .env)."
@@ -145,6 +172,7 @@ class AdminService:
         return await self.users.set_role(telegram_id, ROLE_STUDENT)
 
     async def _get_user(self, telegram_id: int) -> User:
+        """Пользователь по Telegram ID; NotFoundError — если он ни разу не нажимал /start."""
         return expect_found(
             await self.users.get(telegram_id),
             "Пользователь с таким Telegram ID не найден. Он должен хотя бы раз нажать /start.",

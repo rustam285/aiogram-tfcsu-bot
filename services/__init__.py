@@ -33,6 +33,12 @@ class Services:
         return datetime.now(self.settings.timezone)
 
     def today(self) -> date:
+        """«Сегодня» в часовом поясе проекта — единственный источник даты для бизнес-логики.
+
+        Тесты подменяют этот метод фиксированной датой, поэтому хендлеры и сервисы берут
+        дату только отсюда. Единственное исключение — ReminderService.send: у него нет
+        ссылки на Services, и он сам вызывает datetime.now(self.timezone).
+        """
         return self.now().date()
 
 

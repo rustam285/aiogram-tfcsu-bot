@@ -38,6 +38,7 @@ class ReminderService:
         homework: HomeworkService,
         timezone: ZoneInfo,
     ) -> None:
+        """Сохраняет зависимости и создаёт планировщик в часовом поясе проекта (без запуска)."""
         self.bot = bot
         self.users = users
         self.schedule = schedule
@@ -47,6 +48,7 @@ class ReminderService:
 
     @staticmethod
     def _job_id(telegram_id: int) -> str:
+        """Строит id задания пользователя в планировщике; по нему его находят и заменяют."""
         return f"reminder_{telegram_id}"
 
     # -- жизненный цикл ---------------------------------------------------------------
@@ -60,6 +62,12 @@ class ReminderService:
         logger.info("Напоминания восстановлены из БД: %d чел.", len(enabled))
 
     def start(self) -> None:
+        """Запускает планировщик, если он ещё не работает.
+
+        До start() задания остаются отложенными (pending APScheduler): время ближайшего
+        запуска (next_run_time) ещё не вычислено, и выполняться они не будут — тесты
+        планировщика поэтому сначала вызывают start().
+        """
         if not self.scheduler.running:
             self.scheduler.start()
 
@@ -83,10 +91,19 @@ class ReminderService:
             self._remove(telegram_id)
 
     def scheduled_users(self) -> list[int]:
-        """Telegram ID пользователей, у которых запланировано напоминание."""
+        """Telegram ID пользователей, у которых запланировано напоминание, по возрастанию.
+
+        До start() все задания отложенные (pending): get_jobs() их возвращает, но времени
+        ближайшего запуска (next_run_time) у них ещё нет.
+        """
         return sorted(int(job.id.removeprefix("reminder_")) for job in self.scheduler.get_jobs())
 
     def _schedule(self, user: User) -> None:
+        """Ставит задание cron на время напоминания пользователя, заменяя прежнее задание.
+
+        replace_existing=True — повторная установка не падает с ConflictingIdError;
+        coalesce=True — накопившиеся пропуски выполняются одним запуском.
+        """
         hour, minute = parse_hhmm(user.reminder_time)
         self.scheduler.add_job(
             self.send,
@@ -99,6 +116,7 @@ class ReminderService:
         )
 
     def _remove(self, telegram_id: int) -> None:
+        """Снимает задание пользователя; задания может и не быть — это не ошибка."""
         try:
             self.scheduler.remove_job(self._job_id(telegram_id))
         except JobLookupError:
