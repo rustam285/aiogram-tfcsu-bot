@@ -72,7 +72,7 @@ ROLES_TEXT = (
 )
 
 
-# -- главное меню ---------------------------------------------------------------------
+# главное меню
 
 
 @router.message(Command("admin"), StateFilter(None))
@@ -94,7 +94,7 @@ async def admin_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await respond(callback, ADMIN_MENU_TEXT, kb.admin_menu_kb())
 
 
-# -- группы ---------------------------------------------------------------------------
+# группы
 
 
 async def show_groups(event: Event, svc: Services, note: str = "") -> None:
@@ -172,7 +172,7 @@ async def group_delete(callback: CallbackQuery, svc: Services) -> None:
     await show_groups(callback, svc, note=f"🗑 Группа «{group.name}» удалена.\n\n")
 
 
-# -- расписание: список пар группы -----------------------------------------------------
+# расписание: список пар группы
 
 
 @router.callback_query(F.data == Cb.ADMIN_LESSONS)
@@ -202,7 +202,7 @@ async def group_lessons(callback: CallbackQuery, state: FSMContext, svc: Service
     await show_lessons(callback, svc, payload(callback.data))
 
 
-# -- шаги диалога пары: общие для добавления и редактирования --------------------------
+# шаги диалога пары: общие для добавления и редактирования
 
 _INVALID = object()  # признак неверного ввода (None — допустимое значение: «обе недели», «пропустить»)
 
@@ -459,7 +459,7 @@ async def lesson_teacher_step(event: Event, state: FSMContext, svc: Services) ->
     await _step(event, state, svc, TEACHER)
 
 
-# -- пара: карточка, добавление, редактирование, удаление ------------------------------
+# пара: карточка, добавление, редактирование, удаление
 
 
 @router.callback_query(F.data.startswith(Cb.LESSON_ADD))
@@ -519,7 +519,7 @@ async def lesson_delete(callback: CallbackQuery, svc: Services) -> None:
     await show_lessons(callback, svc, lesson.group_id, note=f"🗑 Пара «{lesson.subject}» удалена.\n\n")
 
 
-# -- роли ------------------------------------------------------------------------------
+# роли
 
 
 def _telegram_id(text: str | None) -> int:

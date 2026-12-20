@@ -49,7 +49,7 @@ class AdminService:
         self.users = UserRepository(db)
         self.settings = settings
 
-    # -- группы -----------------------------------------------------------------------
+    # группы
 
     async def create_group(self, name: str) -> Group:
         """Создаёт группу; AlreadyExistsError — если имя уже занято (без учёта регистра)."""
@@ -97,7 +97,7 @@ class AdminService:
         await self.groups.rename(group_id, name)
         return await self.get_group(group_id)
 
-    # -- пары -------------------------------------------------------------------------
+    # пары
 
     async def add_lesson(
         self,
@@ -151,7 +151,7 @@ class AdminService:
         await self.lessons.delete(lesson_id)
         return lesson
 
-    # -- роли -------------------------------------------------------------------------
+    # роли
 
     async def grant_admin(self, telegram_id: int) -> User:
         """Выдаёт роль администратора; NotFoundError — если пользователь ни разу не нажимал /start."""

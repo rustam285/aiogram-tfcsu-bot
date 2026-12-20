@@ -27,7 +27,7 @@ from states import SettingsForm
 router = Router(name="student")
 
 
-# -- расписание: сегодня / завтра / неделя -------------------------------------------
+# расписание: сегодня / завтра / неделя
 
 
 @router.message(Command("today"), StateFilter(None), WithGroup())
@@ -56,7 +56,7 @@ async def cmd_week(message: Message, group: Group, svc: Services) -> None:
     await answer_long(message, await svc.schedule.week_text(group, svc.today()))
 
 
-# -- расписание на дату: inline-календарь год → месяц → день --------------------------
+# расписание на дату: inline-календарь год → месяц → день
 
 
 @router.message(Command("date"), StateFilter(None), WithGroup())
@@ -120,7 +120,7 @@ async def cal_day(callback: CallbackQuery, group: Group, svc: Services) -> None:
     )
 
 
-# -- настройки: группа и напоминания --------------------------------------------------
+# настройки: группа и напоминания
 
 
 async def settings_text(user: User, svc: Services) -> str:

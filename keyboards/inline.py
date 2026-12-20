@@ -47,7 +47,7 @@ def cancel_kb() -> InlineKeyboardMarkup:
     return _kb([[("❌ Отмена", Cb.CANCEL)]])
 
 
-# -- группы -------------------------------------------------------------------------
+# группы
 
 
 def lesson_label(lesson: Lesson) -> str:
@@ -68,7 +68,7 @@ def groups_kb(groups: list[Group]) -> InlineKeyboardMarkup:
     return _kb([buttons[start : start + 2] for start in range(0, len(buttons), 2)])
 
 
-# -- календарь /date: год → месяц → день ---------------------------------------------
+# календарь /date: год → месяц → день
 
 
 def years_kb(today: date) -> InlineKeyboardMarkup:
@@ -110,7 +110,7 @@ def days_kb(year: int, month: int, today: date) -> InlineKeyboardMarkup:
     return _kb(rows)
 
 
-# -- настройки ----------------------------------------------------------------------
+# настройки
 
 
 def settings_kb(user: User) -> InlineKeyboardMarkup:
@@ -125,7 +125,7 @@ def settings_kb(user: User) -> InlineKeyboardMarkup:
     )
 
 
-# -- панель администратора ----------------------------------------------------------
+# панель администратора
 
 
 def admin_menu_kb() -> InlineKeyboardMarkup:
@@ -209,7 +209,7 @@ def lesson_card_kb(lesson: Lesson) -> InlineKeyboardMarkup:
     )
 
 
-# -- шаги диалога пары --------------------------------------------------------------
+# шаги диалога пары
 
 
 def weekday_kb() -> InlineKeyboardMarkup:

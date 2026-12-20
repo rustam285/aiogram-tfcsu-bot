@@ -61,7 +61,7 @@ def help_text(is_admin: bool) -> str:
     )
 
 
-# -- /help и /cancel: работают в любом состоянии -------------------------------------
+# /help и /cancel: работают в любом состоянии
 
 
 @system_router.message(Command("help"))
@@ -90,7 +90,7 @@ async def cmd_cancel(event: Event, state: FSMContext) -> None:
         await event.answer(text)
 
 
-# -- /start и выбор группы -----------------------------------------------------------
+# /start и выбор группы
 
 
 def start_text(user: User) -> str:
@@ -146,7 +146,7 @@ async def on_group_pick(
     )
 
 
-# -- fallback: регистрируется последним ----------------------------------------------
+# fallback: регистрируется последним
 
 
 @router.message()

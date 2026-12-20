@@ -73,7 +73,7 @@ async def cmd_hw_del(
     await message.answer(f"🗑 Задание #{homework.id} «{one_line(homework.subject)}» удалено.")
 
 
-# -- добавление задания: предмет → описание → срок -------------------------------------
+# добавление задания: предмет → описание → срок
 
 
 @router.message(Command("hw_add"), StateFilter(None), WithGroup())
